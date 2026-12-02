@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <title>Каталог оборудования · q2A</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="header">
+    <div class="shell headrow">
+      <a href="#catalog" class="brand" aria-label="q2A — главная"><strong>q2<span>A</span></strong></a>
+      <div class="tree-anchor">
+        <button class="primary catalog-btn" id="tree-button" aria-controls="tree" aria-expanded="false"><i data-icon="menu"></i>Каталог</button>
+        <div id="tree" class="tree" hidden></div>
+      </div>
+      <form id="search-form" class="search" role="search">
+        <i data-icon="search"></i><input type="search" id="search" aria-label="Поиск по каталогу" placeholder="Поиск по модели, артикулу, бренду или характеристике">
+        <button type="submit">Найти</button>
+      </form>
+      <button id="add-model" class="outline"><i data-icon="plus"></i>Добавить модель</button>
+      <a href="#account" data-page="account" class="outline account-link" aria-label="Войти"><i data-icon="user"></i><span>Войти</span></a>
+    </div>
+    <nav class="shell tabs" aria-label="Основные разделы">
+      <a href="#catalog" data-page="catalog"><i data-icon="grid"></i>Каталог</a>
+      <a href="#spec" data-page="spec"><i data-icon="sheet"></i>Спецификация проекта</a>
+      <a href="#projects" data-page="projects"><i data-icon="folder"></i>Проекты</a>
+    </nav>
+  </header>
+  <main class="shell">
+    <div class="breadcrumb" hidden><span id="crumb">Каталог</span></div>
+    <div class="page-heading">
+      <h1 id="page-title">Каталог оборудования</h1>
+    </div>
+    <section id="category-navigation" aria-label="Разделы каталога"></section>
+    <section id="catalog-page" class="catalog-layout" aria-label="Каталог оборудования">
+      <aside id="filters" class="filters">
+        <div class="filter-head"><h2><i data-icon="sliders"></i>Фильтры</h2><button class="reset" id="reset">Сбросить</button></div>
+        <div id="filter-groups"></div>
+      </aside>
+      <div class="results">
+        <div class="toolbar">
+          <div class="toolbar-left"><button id="mobile-filter" class="outline" aria-expanded="false"><i data-icon="sliders"></i>Фильтры</button><strong id="result-count" aria-live="polite"></strong></div>
+          <div class="sort-view"><label class="sort"><i data-icon="sort"></i><select id="sort" aria-label="Сортировка"><option value="default">По умолчанию</option><option value="name">По названию</option><option value="power">По мощности</option><option value="width">По длине</option></select><i data-icon="chevron-down"></i></label>
+            <div class="switch"><button data-view="grid" aria-label="Сетка" title="Сетка"><i data-icon="grid"></i><span>Сетка</span></button><button data-view="list" aria-label="Компактный список" title="Компактный список"><i data-icon="list"></i><span>Список</span></button></div>
+          </div>
+        </div>
+        <div id="active-filters" class="chips"></div>
+        <div id="cards" class="cards"></div>
+      </div>
+    </section>
+    <section id="spec-page" hidden aria-label="Спецификация проекта"></section>
+    <section id="projects-page" hidden aria-label="Проекты"></section>
+    <section id="account-page" hidden aria-label="Личный кабинет">
+      <section class="panel account-profile">
+        <h2>Профиль</h2>
+        <form id="profile-form">
+          <label class="field">Имя в профиле<input name="displayName" autocomplete="nickname" maxlength="80" placeholder="Ваше имя"></label>
+          <button class="outline" type="submit">Сохранить</button>
+        </form>
+        <p class="subtle">Имя сохраняется в этом браузере.</p>
+      </section>
+      <section class="panel account-projects">
+        <div class="panel-bar"><h2>Проекты</h2><a class="link" href="#projects">Все проекты</a></div>
+        <div id="account-project-list"></div>
+      </section>
+    </section>
+  </main>
+  <section id="print-specification"></section>
+  <dialog id="guest-prompt" aria-labelledby="guest-title">
+    <form method="dialog"><button class="close" aria-label="Закрыть">×</button></form>
+    <h2 id="guest-title">Требуется вход</h2>
+    <p>Войдите в аккаунт или зарегистрируйтесь, чтобы продолжить.</p>
+    <button class="primary" data-login>Войти</button>
+  </dialog>
+  <dialog id="modal"><div id="modal-body"></div></dialog>
+  <div id="toast" class="toast" role="status"></div>
+</body>
+</html>
