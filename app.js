@@ -1,7 +1,7 @@
 "use strict";
 let signedEmail=null, registration=false;
 const sessionChannel=typeof BroadcastChannel==="function"?new BroadcastChannel("q2a-session"):null;
-const memberActions=["new-project","edit-project","reset-csv","add","source","export","zone-before","zone-end","remove-row","remove-zone","split","up","down","grip","create-category","download-attachment","preview-attachment"];
+const memberActions=["new-project","edit-project","generate-csv","reset-csv","add","source","export","zone-before","zone-end","remove-row","remove-zone","split","up","down","grip","create-category","download-attachment","preview-attachment"];
 const memberSelector=["#add-model","#csv","#drop",".attach-label",".attachments input",".attachments a","[data-qty]","[data-zone]","[data-meta]","[data-comment]","#profile-form","#model-form","[data-project-edit]",...memberActions.map(a=>'[data-act="'+a+'"]')].join(",");
 function applyAccess(){
   const link=document.querySelector(".account-link");
@@ -1166,7 +1166,7 @@ const columns=["№","Фото","Наименование","Кол-во","Про
 function renderSpec(){
   const p=project();
   const meta=(field,label,type="text")=>'<label class="field">'+label+'<input type="'+type+'" data-meta="'+field+'" value="'+esc(p[field])+'"></label>';
-  $("#spec-page").innerHTML='<div class="panel spec-top"><div class="csv-file"><label class="drop" id="drop">'+ic("upload")+'<span><b>'+esc(p.report||"Загрузить report.csv")+'</b><small>Отчёт из SketchUp · выбор файла</small></span><input id="csv" type="file" accept=".csv,text/csv" aria-label="Загрузить report.csv"></label>'+(p.report?btn("reset-csv","Сбросить файл","Сбросить файл","link"):"")+'</div><div class="fields">'+'<label class="field">Спецификация проекта<select id="spec-project">'+projectOptions()+'</select></label>'+meta("date","Дата","date")+'</div></div>'+
+  $("#spec-page").innerHTML='<div class="panel spec-top"><div class="csv-file"><label class="drop" id="drop">'+ic("upload")+'<span><b>'+"Загрузить report.csv"+'</b><small>Отчёт из SketchUp · выбор файла</small></span><input id="csv" type="file" multiple accept=".csv,text/csv" aria-label="Загрузить report.csv"></label>'+csvPanel(p)+'</div><div class="fields">'+'<label class="field">Спецификация проекта<select id="spec-project">'+projectOptions()+'</select></label>'+meta("date","Дата","date")+'</div></div>'+
     '<div class="panel"><div class="panel-bar"><div><h2>Позиции спецификации</h2><small>Последнее изменение · <span id="spec-modified">'+esc(stamp(p.modifiedAt))+'</span></small></div><div class="button-row">'+btn("zone-end","Добавить строку зоны",ic("plus")+"Строка зоны","outline")+btn("export","Скачать Excel (.xlsx)",ic("download")+"Скачать Excel (.xlsx)","outline",'data-format="xlsx"')+btn("export","Скачать PDF",ic("download")+"Скачать PDF","outline",'data-format="pdf"')+'</div></div>'+
     '<div class="table-wrap" tabindex="0" aria-label="Таблица спецификации"><table class="spec-table"><thead><tr><th class="row-tools" scope="col" aria-label="Действия строки"></th>'+columns.map(c=>'<th scope="col">'+c+'</th>').join("")+'</tr></thead><tbody>'+
     specBody(p)+
@@ -1280,10 +1280,81 @@ function addToSpec(id,index){
   if(row)row.qty++;else p.items.push(item(id));
   remember();$("#modal").close();tell(get(id).key+" → "+p.name);
 }
-function selectCsv(file){
-  if(!file)return;
-  if(!/\.csv$/i.test(file.name)){tell("Выберите файл с расширением .csv");return}
-  project().report=file.name;remember();renderSpec();tell("Файл выбран. В прототипе отображаются тестовые позиции.");
+const csvPending = new WeakMap();
+function csvPanel(p){
+  const files=csvPending.get(p)||[];
+  if(!files.length)return p.report?'<small>Последний отчёт: '+esc(p.report)+'</small>':'';
+  return '<ul>'+files.map(f=>'<li>'+esc(f.name)+'</li>').join('')+'</ul>'+
+    btn("generate-csv","Составить спецификацию","Составить спецификацию","primary")+
+    btn("reset-csv","Отменить выбор","Отменить выбор","link");
+}
+function selectCsv(list){
+  if(!signedEmail)return;
+  const p=project(), files=[...(csvPending.get(p)||[])];
+  for(const f of list){
+    if(!/\.csv$/i.test(f.name)){tell("Выберите файл CSV");return}
+    if(!files.some(x=>x.name===f.name&&x.size===f.size&&x.lastModified===f.lastModified))files.push(f);
+  }
+  csvPending.set(p,files);renderSpec();
+}
+function csvRecords(input){
+  const data=input.replace(/^\uFEFF/,""), head=data.split(/\r?\n/,1)[0];
+  const sep=head.includes(';')?';':head.includes('\t')?'\t':',';
+  const records=[];let row=[],field='',quoted=false;
+  for(let i=0;i<data.length;i++){
+    const c=data[i];
+    if(c==='"'){
+      if(quoted&&data[i+1]==='"'){field+='"';i++}else quoted=!quoted;
+    }else if(!quoted&&c===sep){row.push(field);field=''}
+    else if(!quoted&&(c==='\r'||c==='\n')){
+      if(c==='\r'&&data[i+1]==='\n')i++;
+      row.push(field);if(row.some(x=>x.trim()))records.push(row);row=[];field='';
+    }else field+=c;
+  }
+  if(quoted)throw Error("В CSV не закрыты кавычки");
+  row.push(field);if(row.some(x=>x.trim()))records.push(row);
+  return records;
+}
+function matchReport(text){
+  const [head,...rows]=csvRecords(text), headers=(head||[]).map(x=>x.trim().toLowerCase());
+  const name=headers.indexOf("definition name"),qty=headers.indexOf("quantity");
+  if(name<0||qty<0)throw Error("Нужны столбцы Definition Name и Quantity");
+  const totals=new Map();let missed=0;
+  for(const row of rows){
+    const key=(row[name]||"").trim();
+    let matches=models.filter(m=>m.key.trim()===key);
+    if(!matches.length&&/#\d+$/.test(key))matches=models.filter(m=>m.key.trim()===key.replace(/#\d+$/,"").trim());
+    if(matches.length!==1){missed++;continue}
+    const n=Number(row[qty]);
+    if(!Number.isSafeInteger(n)||n<1)throw Error("Проверьте Quantity у "+key);
+    const id=matches[0].id;
+    totals.set(id,(totals.get(id)||0)+n);
+  }
+  return {totals,missed};
+}
+async function generateCsv(){
+  const p=project(),batch=csvPending.get(p);
+  if(!batch?.length)return;
+  const counts=new Map(),seen=new Set(p.csvHashes||[]),names=[];
+  let missed=0;
+  try{
+    for(const f of batch){
+      const bytes=await f.arrayBuffer(),hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),b=>b.toString(16).padStart(2,"0")).join("");
+      if(seen.has(hash))continue;
+      let text;
+      try{text=new TextDecoder("utf-8",{fatal:true}).decode(bytes)}catch{text=new TextDecoder("windows-1251").decode(bytes)}
+      const result=matchReport(text);missed+=result.missed;
+      if(!result.totals.size)continue;
+      seen.add(hash);names.push(f.name);
+      for(const [id,n] of result.totals)counts.set(id,(counts.get(id)||0)+n);
+    }
+    if(project()!==p||csvPending.get(p)!==batch)return;
+    if(!counts.size){tell("Нет новых совпадений. Проверьте имя модели в каталоге и предыдущие загрузки.");return}
+    if([...counts.values()].some(n=>n>9999))throw Error("Количество позиции превышает 9999");
+    for(const [id,n] of counts)p.items.push(item(id,n));
+    p.report=names.join(", ");p.csvHashes=[...seen];csvPending.delete(p);
+    remember();renderSpec();tell("Добавлено единиц: "+[...counts.values()].reduce((a,b)=>a+b,0)+". Строк без совпадения: "+missed);
+  }catch(error){tell(error.message)}
 }
 document.addEventListener("click",e=>{
   const nav=e.target.closest('[data-page="catalog"]');
@@ -1310,7 +1381,7 @@ document.addEventListener("click",e=>{
     case "new-project":newProject();break;
     case "edit-project":projectDetails(Number(t.dataset.project),true);break;
     case "cancel-edit":projectDetails(Number(t.dataset.project));break;
-    case "reset-csv":project().report="";remember();renderSpec();break;
+    case "generate-csv":generateCsv();break; case "reset-csv":csvPending.delete(project());renderSpec();break;
     case "reset":reset();break;
     case "menu-root":menuRoot=Number(t.dataset.index);renderMenu();$("#tree [aria-pressed=true]").focus();break;
     case "up":case "down":case "zone-before":case "zone-end":case "remove-row":case "remove-zone":editRow(act,Number(t.dataset.index));break;
@@ -1338,7 +1409,7 @@ document.addEventListener("change",e=>{
   if(t.name==="category"&&t.form?.id==="model-form")t.form.elements.parent.value=t.value;
   if(t.dataset.filter){const s=selected[t.dataset.filter];if(t.checked)s.add(t.value);else s.delete(t.value);renderCatalog()}
   if(t.id==="sort")renderCatalog();
-  if(t.id==="csv")selectCsv(t.files[0]);
+  if(t.id==="csv")selectCsv(t.files);
   if(t.dataset.qty&&(!t.value||!t.validity.valid)){
     t.value=project().items[Number(t.dataset.qty)].qty;
     tell("Количество должно быть целым числом от 1 до 9999");
@@ -1395,7 +1466,7 @@ document.addEventListener("submit",async e=>{
 ["dragover","dragleave","drop"].forEach(type=>document.addEventListener(type,e=>{
   const target=e.target.closest("#drop");if(!target)return;e.preventDefault();
   target.classList.toggle("over",type==="dragover");
-  if(type==="drop")selectCsv(e.dataTransfer.files[0]);
+  if(type==="drop")selectCsv(e.dataTransfer.files);
 }));
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("#tree").hidden){closeTree();$("#tree-button").focus()}});
 window.addEventListener("hashchange",showRoute);
